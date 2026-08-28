@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Minhocas — Batalha na Ilha</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪱</text></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="stage"></div>
+
+    <div id="menu" class="overlay show" data-ui>
+      <div class="panel hero">
+        <div class="mascot" aria-hidden="true">🪱</div>
+        <h1>Minhocas</h1>
+        <p class="tag">Batalha na ilha · turnos, explosões e terra que some</p>
+        <p id="stats-line" class="stats"></p>
+        <div id="achievements" class="achs"></div>
+        <div class="actions">
+          <button id="btn-vs-ai" class="btn primary">Jogar contra o computador</button>
+          <button id="btn-hotseat" class="btn">2 jogadores no mesmo PC</button>
+          <button id="btn-howto" class="btn ghost">Como jogar</button>
+        </div>
+        <details class="cfg">
+          <summary>Configurar partida (mapa, vida, vento...)</summary>
+          <div class="grid">
+            <label>Minhocas por time
+              <select id="cfg-worms">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4" selected>4</option>
+                <option value="6">6</option>
+                <option value="8">8</option>
+              </select>
+            </label>
+            <label>Vida
+              <select id="cfg-hp">
+                <option value="50">50</option>
+                <option value="100" selected>100</option>
+                <option value="150">150</option>
+                <option value="200">200</option>
+              </select>
+            </label>
+            <label>Tempo do turno
+              <select id="cfg-time">
+                <option value="20">20s</option>
+                <option value="30">30s</option>
+                <option value="45" selected>45s</option>
+                <option value="60">60s</option>
+                <option value="90">90s</option>
+              </select>
+            </label>
+            <label>Mapa
+              <select id="cfg-map">
+                <option value="aleatorio" selected>Aleatório</option>
+                <option value="ilha">Ilha</option>
+                <option value="cavernas">Cavernas</option>
+                <option value="arquipelago">Arquipélago</option>
+                <option value="duas_ilhas">Duas ilhas</option>
+                <option value="pontes">Pontes</option>
+                <option value="canyon">Cânion</option>
+                <option value="castelo">Castelo</option>
+              </select>
+            </label>
+            <label>Visual
+              <select id="cfg-theme">
+                <option value="aleatorio" selected>Aleatório</option>
+                <option value="campo">Campo</option>
+                <option value="deserto">Deserto</option>
+                <option value="neve">Neve</option>
+                <option value="vulcao">Vulcão</option>
+                <option value="praia">Praia</option>
+              </select>
+            </label>
+            <label>Vento
+              <select id="cfg-wind">
+                <option value="off">Sem vento</option>
+                <option value="normal" selected>Normal</option>
+                <option value="louco">Louco</option>
+              </select>
+            </label>
+            <label>Caixas
+              <select id="cfg-crates">
+                <option value="off">Sem caixas</option>
+                <option value="normal" selected>Normal</option>
+                <option value="muitas">Muitas</option>
+              </select>
+            </label>
+            <label>Computador
+              <select id="cfg-ai">
+                <option value="facil">Fácil</option>
+                <option value="medio" selected>Médio</option>
+                <option value="dificil">Difícil</option>
+              </select>
+            </label>
+            <label class="check"><input id="cfg-sd" type="checkbox" checked /> Morte súbita (água sobe)</label>
+            <label class="check"><input id="cfg-aim" type="checkbox" /> Ajuda de mira (pontinhos)</label>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div id="howto" class="overlay" data-ui>
+      <div class="panel narrow">
+        <h2>Como jogar</h2>
+        <ol class="steps">
+          <li>É a vez de <b>uma minhoca</b> por vez. O relógio corre.</li>
+          <li><b>A</b> e <b>D</b> (ou setas) andam. <b>W</b> ou <b>espaço</b> pula.</li>
+          <li>O <b>mouse</b> mira. <b>Clique e segure</b> para juntar força e solte para atirar.</li>
+          <li>A explosão <b>come um buraco</b> na terra e empurra as minhocas.</li>
+          <li>Quem cai na <b>água</b> ou perde toda a vida sai. O último time ganha.</li>
+          <li><b>Q</b> / <b>E</b> ou o menu de baixo troca a arma. <b>R</b> muda o timer da granada.</li>
+          <li>Em 2 jogadores, vocês <b>se revezam no mesmo teclado</b> (hotseat).</li>
+        </ol>
+        <button id="btn-howto-close" class="btn primary">Entendi</button>
+      </div>
+    </div>
+
+    <div id="hud">
+      <div id="topbar">
+        <div id="turn"></div>
+        <div id="timer">45</div>
+        <div id="wind">Vento</div>
+        <button id="btn-mute" class="tiny" data-ui>Som on</button>
+      </div>
+      <div id="event"></div>
+      <div id="hint"></div>
+      <div id="power"><div id="power-fill"></div></div>
+      <div id="weapons" data-ui></div>
+    </div>
+
+    <div id="pause" class="overlay" data-ui>
+      <div class="panel narrow">
+        <h2>Pausa</h2>
+        <p>A ilha espera. Esc ou P também pausa.</p>
+        <div class="actions">
+          <button id="btn-pause-resume" class="btn primary">Continuar</button>
+          <button id="btn-pause-menu" class="btn">Sair para o menu</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="over" class="overlay" data-ui>
+      <div class="panel narrow">
+        <h2 id="over-title">Fim</h2>
+        <p id="over-sub"></p>
+        <div class="actions">
+          <button id="btn-again" class="btn primary">Jogar de novo</button>
+          <button id="btn-over-menu" class="btn">Menu</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
