@@ -142,6 +142,7 @@ export class Game {
 
     if (m.lastBlast) {
       this.camera.bump(Math.min(24, m.lastBlast * 0.25));
+      this.audio.explosion(m.lastBlast > 55);
       m.lastBlast = 0;
     }
     this.wormsR.draw(

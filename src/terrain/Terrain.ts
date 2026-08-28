@@ -2,7 +2,7 @@ import { Texture, Sprite } from "pixi.js";
 import { THEMES, type ThemeId, type ThemePalette } from "./themes";
 import { generateMask } from "./generate";
 import type { MapLayout } from "../config";
-import { clamp } from "../math";
+import { clamp, fbm2, hash2 } from "../math";
 
 export class Terrain {
   width: number;
@@ -41,44 +41,55 @@ export class Terrain {
   private paintAll() {
     const { width: w, height: h, solid, image, palette } = this;
     const d = image.data;
+    const depth = new Uint8Array(w * h);
+    for (let x = 0; x < w; x++) {
+      let dep = 0;
+      for (let y = 0; y < h; y++) {
+        const i = y * w + x;
+        if (!solid[i]) {
+          dep = 0;
+          continue;
+        }
+        const openAbove = y === 0 || !solid[i - w];
+        dep = openAbove ? 1 : Math.min(255, dep + 1);
+        depth[i] = dep;
+      }
+    }
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
         const p = i * 4;
         if (!solid[i]) {
-          d[p] = 0;
-          d[p + 1] = 0;
-          d[p + 2] = 0;
-          d[p + 3] = 0;
+          d[p] = d[p + 1] = d[p + 2] = d[p + 3] = 0;
           continue;
         }
-        const up = y > 0 ? solid[i - w] : 0;
-        const up2 = y > 4 ? solid[i - w * 5] : 0;
-        const n = ((x * 13 + y * 7) ^ (x >> 2) ^ (y << 1)) & 255;
+        const dep = depth[i]!;
+        const n = fbm2(x * 0.035, y * 0.035, 11, 3);
+        const speckle = hash2(x, y, 3);
         let c: readonly number[];
-        if (!up) {
-          c = n > 180 ? palette.grassDark : palette.grass;
-        } else if (!up2) {
-          const t = (5 - this.surfaceDepth(x, y)) / 5;
-          c = t > 0.3 ? palette.grass : n > 200 ? palette.dirtDark : palette.dirt;
-        } else if (y > this.waterY + 10) {
-          c = n > 210 ? palette.rock : palette.dirtDark;
+        if (dep <= 6) {
+          c = n > 0.55 ? palette.grassDark : palette.grass;
+        } else if (dep <= 16) {
+          c = n > 0.62 ? palette.dirtDark : palette.dirt;
+        } else if (y > this.waterY + 8) {
+          c = speckle > 0.7 ? palette.rock : palette.dirtDark;
         } else {
-          c = n > 232 ? palette.rock : n > 140 ? palette.dirt : palette.dirtDark;
+          c = n > 0.72 ? palette.rock : n > 0.45 ? palette.dirt : palette.dirtDark;
         }
-        const shade = 1 - (y / h) * 0.12 + ((n / 255) - 0.5) * 0.08;
+        if (speckle > 0.965) c = palette.rock;
+        const edge =
+          (x > 0 && !solid[i - 1]) ||
+          (x < w - 1 && !solid[i + 1]) ||
+          (y > 0 && !solid[i - w]) ||
+          (y < h - 1 && !solid[i + w]);
+        let shade = 1 - Math.min(0.16, dep / 140) + (n - 0.5) * 0.1;
+        if (edge) shade *= 0.72;
         d[p] = clamp(c[0]! * shade, 0, 255);
         d[p + 1] = clamp(c[1]! * shade, 0, 255);
         d[p + 2] = clamp(c[2]! * shade, 0, 255);
         d[p + 3] = 255;
       }
     }
-  }
-
-  private surfaceDepth(x: number, y: number): number {
-    let d = 0;
-    while (d < 8 && y - d >= 0 && this.solid[(y - d) * this.width + x]) d++;
-    return d;
   }
 
   isSolid(x: number, y: number): boolean {
