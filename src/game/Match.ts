@@ -127,6 +127,7 @@ export class Match {
     this.shotgunLeft = 0;
     this.uziLeft = 0;
     this.follow = null;
+    this.stillTimer = 0;
     this.usedWorm.clear();
     const list = this.living(this.teamTurn);
     if (!list.length) {
@@ -196,11 +197,27 @@ export class Match {
     this.updateParticles(t);
 
     if (this.phase === "watch" || this.phase === "settle") {
-      const busy = this.projectiles.length > 0 || this.worms.some((w) => w.alive && !w.grounded && w.state !== "dead");
+      const busy =
+        this.projectiles.some((p) => p.kind !== "mine") ||
+        this.worms.some((w) => w.alive && !w.grounded && w.state !== "dead" && w.state !== "drown");
       if (!busy) {
         this.stillTimer += t;
         if (this.stillTimer > WORLD.settleStill) this.finishWatch();
-      } else this.stillTimer = 0;
+      } else {
+        this.stillTimer += t;
+        if (this.stillTimer > 10) {
+          for (const w of this.worms) {
+            if (w.alive && !w.grounded) {
+              w.vy = 0;
+              w.vx = 0;
+              w.grounded = true;
+              w.state = "idle";
+            }
+          }
+          this.projectiles = this.projectiles.filter((p) => p.kind === "mine");
+          this.finishWatch();
+        }
+      }
     } else this.stillTimer = 0;
 
     this.checkWin();

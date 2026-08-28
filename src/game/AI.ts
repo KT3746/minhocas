@@ -30,6 +30,10 @@ export class AIController {
     }
     const me = match.active;
     if (!me) return;
+    if (this.think > 8) {
+      match.endTurn(false);
+      return;
+    }
     const level = match.config.aiLevel;
     this.think += dt;
 
