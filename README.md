@@ -20,6 +20,7 @@ Abra o endereço que aparecer (em geral `http://localhost:5173`).
 - **Q / E** ou a barra de armas: trocar arma
 - **R**: timer da granada (1s, 3s, 5s)
 - **1–9**: atalho de arma
+- **Enter**: passar a vez
 - **Esc / P**: pausa
 
 Em 2 jogadores, vocês se revezam no mesmo teclado.

@@ -157,7 +157,6 @@ export class Game {
     this.ui.updateHud(m, human);
 
     if (m.charge !== null) {
-      this.audio.charge();
       this.ui.setPower(m.charge);
     } else this.ui.setPower(null);
 
@@ -169,8 +168,10 @@ export class Game {
     if (!human || m.phase === "over") return;
 
     if (this.input.pressed("tab")) {
-      const list = m.living(m.teamTurn);
-      if (list.length) m.wormCursor[m.teamTurn] = (m.wormCursor[m.teamTurn] + 1) % list.length;
+      if (!m.movedThisTurn && m.phase === "aim") {
+        const list = m.living(m.teamTurn);
+        if (list.length) m.wormCursor[m.teamTurn] = (m.wormCursor[m.teamTurn] + 1) % list.length;
+      }
     }
 
     if (this.input.wheel) m.cycleWeapon(this.input.wheel > 0 ? 1 : -1);
@@ -186,7 +187,9 @@ export class Game {
       m.fuse = m.fuse === 1 ? 3 : m.fuse === 3 ? 5 : 1;
       this.ui.setEvent(`Timer da granada: ${m.fuse}s`);
     }
-    if (this.input.pressed("Enter") || this.input.pressed("n")) m.selectWeapon("pular");
+    if (this.input.pressed("Enter") || this.input.pressed("n")) {
+      if (m.phase === "aim") m.endTurn(false);
+    }
 
     const w = m.active;
     if (!w || !w.alive) return;
@@ -208,33 +211,40 @@ export class Game {
 
       const defId = m.weapon;
       const targeting = m.targeting;
+      const tap = defId === "espingarda" || defId === "uzi";
+      const inst = ["dinamite", "mina", "taco", "empurrão", "pular"].includes(defId);
       if (targeting && (this.input.mouse.clicked || this.input.pressed("f"))) {
         m.fire(1, world.x, world.y);
-        this.audio.fire();
-      } else if (!targeting) {
-        const inst = ["dinamite", "mina", "taco", "empurrão", "pular"].includes(defId);
-        if (inst && (this.input.mouse.clicked || this.input.pressed("f"))) {
+      } else if (inst || tap) {
+        if (this.input.mouse.clicked || this.input.pressed("f")) {
           m.fire(1);
           if (defId !== "pular") this.audio.fire();
-        } else if (!inst) {
-          if (this.input.pressed("f") && m.charge === null) {
-            m.fire(0.68);
-            this.audio.fire();
-          } else {
-            if (this.input.mouse.clicked) m.startCharge();
-            if (m.charge !== null) {
-              const auto = m.updateCharge(dt);
-              if (auto || this.input.mouse.released) {
-                m.releaseCharge();
-                this.audio.fire();
-              }
+        }
+      } else if (!targeting) {
+        if (this.input.pressed("f") && m.charge === null) {
+          m.fire(0.68);
+        } else {
+          if (this.input.mouse.clicked) {
+            m.startCharge();
+            this.audio.charge();
+          }
+          if (m.charge !== null) {
+            const auto = m.updateCharge(dt);
+            if (auto || this.input.mouse.released) {
+              m.releaseCharge();
             }
           }
         }
       }
     }
 
-    m.steerHoming(world.x, world.y, this.input.down("a"), this.input.down("d"), dt);
+    m.steerHoming(
+      world.x,
+      world.y,
+      this.input.down("a") || this.input.down("ArrowLeft"),
+      this.input.down("d") || this.input.down("ArrowRight"),
+      dt,
+    );
   }
 
   private drawMinimap(m: Match) {
@@ -265,17 +275,18 @@ export class Game {
   }
 
   private onOver(m: Match) {
+    const vsAi = this.config.teamA !== this.config.teamB;
     const humanWon =
-      (m.winner === 0 && this.config.teamA === "human") ||
-      (m.winner === 1 && this.config.teamB === "human") ||
-      (this.config.teamA === "human" && this.config.teamB === "human" && m.winner !== null);
+      vsAi &&
+      ((m.winner === 0 && this.config.teamA === "human") ||
+        (m.winner === 1 && this.config.teamB === "human"));
     this.save.matches++;
     this.save.damage += m.stats.damage;
     this.save.drowned += m.stats.drowned;
     this.save.crates += m.stats.crates;
     if (m.winner === null) this.save.draws++;
-    else if (humanWon) this.save.wins++;
-    else this.save.losses++;
+    else if (vsAi && humanWon) this.save.wins++;
+    else if (vsAi) this.save.losses++;
     unlock(this.save, "first");
     if (humanWon) unlock(this.save, "win");
     if (m.stats.drowned > 0) unlock(this.save, "drown");
@@ -288,7 +299,7 @@ export class Game {
       if (lost === 0 && humanWon) unlock(this.save, "perfect");
     }
     writeSave(this.save);
-    if (humanWon) this.audio.win();
+    if (humanWon || !vsAi) this.audio.win();
     else this.audio.lose();
     this.ui.showGameOver(m, this.save, ACHIEVEMENTS);
   }

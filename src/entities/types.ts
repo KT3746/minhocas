@@ -23,6 +23,7 @@ export class Worm {
   fallFrom = 0;
   dead = false;
   drownT = 0;
+  burnAcc = 0;
 
   constructor(x: number, y: number, team: 0 | 1, name: string, health: number) {
     this.x = x;

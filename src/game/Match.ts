@@ -57,7 +57,7 @@ export class Match {
   };
   private stillTimer = 0;
   private crateTurns = 0;
-  private usedWorm = new Set<Worm>();
+  movedThisTurn = false;
 
   constructor(config: MatchConfig, seed = (Math.random() * 1e9) | 0) {
     this.config = config;
@@ -101,7 +101,9 @@ export class Match {
       };
       used.push(p);
       const name = (team === 0 ? namesA : namesB)[i] ?? (team === 0 ? "Azul" : "Red");
-      this.worms.push(new Worm(p.x, p.y, team, name, this.config.health));
+      const sy = this.terrain.surfaceY(p.x);
+      const y = sy > 40 && sy < this.waterY - 12 ? sy - 10 : p.y;
+      this.worms.push(new Worm(p.x, y, team, name, this.config.health));
     };
     for (let i = 0; i < this.config.wormsPerTeam; i++) {
       take(0, i);
@@ -128,7 +130,7 @@ export class Match {
     this.uziLeft = 0;
     this.follow = null;
     this.stillTimer = 0;
-    this.usedWorm.clear();
+    this.movedThisTurn = false;
     const list = this.living(this.teamTurn);
     if (!list.length) {
       this.checkWin();
@@ -145,11 +147,18 @@ export class Match {
 
   private pickDefaultWeapon() {
     const ammo = this.ammo[this.teamTurn];
-    if ((ammo.bazooka ?? 0) !== 0) this.weapon = "bazooka";
+    const cur = ammo[this.weapon];
+    if (cur === -1 || (cur ?? 0) > 0) {
+      this.targeting = weaponById(this.weapon).use === "target";
+      return;
+    }
+    this.weapon = "bazooka";
+    this.targeting = false;
   }
 
   cycleWeapon(dir: number) {
     const usable = WEAPONS.filter((w) => {
+      if (w.id === "pular") return false;
       const a = this.ammo[this.teamTurn][w.id];
       return a === -1 || (a ?? 0) > 0;
     });
@@ -160,6 +169,10 @@ export class Match {
   }
 
   selectWeapon(id: WeaponId) {
+    if (id === "pular") {
+      if (this.phase === "aim") this.endTurn(false);
+      return;
+    }
     const a = this.ammo[this.teamTurn][id];
     if (a !== -1 && (a ?? 0) <= 0) return;
     this.weapon = id;
@@ -189,12 +202,18 @@ export class Match {
       if (this.retreatLeft <= 0) this.phase = "watch";
     }
 
+    const acting = this.active;
     this.updateUzi(t);
     this.updateProjectiles(t);
     this.updateWorms(t);
     this.updateCrates(t);
     this.updateFires(t);
     this.updateParticles(t);
+
+    if ((this.phase === "aim" || this.phase === "retreat") && acting && !acting.alive) {
+      this.charge = null;
+      this.phase = "watch";
+    }
 
     if (this.phase === "watch" || this.phase === "settle") {
       const busy =
@@ -233,10 +252,10 @@ export class Match {
         this.sudden = true;
         this.lastEvent = "Morte súbita! A água sobe.";
       }
-    }
-    if (this.sudden) {
-      this.waterY = Math.max(80, this.waterY - WORLD.waterRise);
-      this.terrain.waterY = this.waterY;
+      if (this.sudden) {
+        this.waterY = Math.max(80, this.waterY - WORLD.waterRise);
+        this.terrain.waterY = this.waterY;
+      }
     }
     this.crateTurns++;
     const crateEvery = this.config.crates === "muitas" ? 1 : this.config.crates === "normal" ? 2 : 99;
@@ -269,14 +288,16 @@ export class Match {
 
   walkActive(dir: number, jump: boolean, dt: number) {
     const w = this.active;
-    if (!w || !w.alive || this.phase !== "aim" && this.phase !== "retreat") return;
+    if (!w || !w.alive) return;
+    if (this.phase !== "aim" && this.phase !== "retreat") return;
     if (this.charge !== null && this.phase === "aim") return;
     w.facing = dir < 0 ? -1 : dir > 0 ? 1 : w.facing;
-      if (dir !== 0 && w.grounded) {
+    if (dir !== 0 && w.grounded) {
       this.moveWalk(w, dir, dt);
       w.state = "walk";
       w.stepped = true;
       w.walkPhase += dt * 12;
+      if (this.phase === "aim") this.movedThisTurn = true;
     }
     if (jump && w.grounded) {
       w.vy = WORLD.jumpVy;
@@ -284,6 +305,7 @@ export class Match {
       w.grounded = false;
       w.state = "air";
       w.fallFrom = w.y;
+      if (this.phase === "aim") this.movedThisTurn = true;
     }
   }
 
@@ -304,6 +326,7 @@ export class Match {
     if (this.phase !== "aim" || this.charge !== null) return;
     const def = weaponById(this.weapon);
     if (def.use === "target" || def.use === "skip" || def.use === "melee" || def.use === "instant") return;
+    if (def.id === "espingarda" || def.id === "uzi") return;
     this.charge = 0.05;
   }
 
@@ -338,7 +361,9 @@ export class Match {
       return;
     }
     if (def.id === "dinamite") {
-      this.spawnProj(w, "dinamite", 0, 0, def, 0);
+      const p = this.spawnProj(w, "dinamite", 0, 40, def, def.fuse ?? 3);
+      p.x = w.x + w.facing * 10;
+      p.y = w.y + 2;
       this.consumeAmmo(def.id);
       this.afterShot(true);
       return;
@@ -354,7 +379,12 @@ export class Match {
       return;
     }
     if (def.id === "teleporte" && worldX !== undefined && worldY !== undefined) {
-      if (!this.terrain.isSolid(worldX, worldY) && worldY < this.waterY - 8) {
+      const blocked =
+        this.terrain.circleBlocked(worldX, worldY, w.radius) ||
+        worldY > this.waterY - 16 ||
+        worldY < 20;
+      const overlap = this.living().some((o) => o !== w && dist(worldX, worldY, o.x, o.y) < w.radius * 2);
+      if (!blocked && !overlap) {
         w.x = worldX;
         w.y = worldY;
         w.vx = 0;
@@ -363,6 +393,8 @@ export class Match {
         this.burst(w.x, w.y, 0xccddff, 18);
         this.consumeAmmo(def.id);
         this.afterShot(true);
+      } else {
+        this.lastEvent = "Não dá para teleportar aí.";
       }
       return;
     }
@@ -374,9 +406,12 @@ export class Match {
     }
     if (def.id === "espingarda") {
       this.spawnBullet(w, def, "shot");
-      this.shotgunLeft = (this.shotgunLeft || 2) - 1;
       if (this.shotgunLeft <= 0) {
         this.consumeAmmo(def.id);
+        this.shotgunLeft = 1;
+        this.lastEvent = "Ainda tem um tiro na espingarda.";
+      } else {
+        this.shotgunLeft = 0;
         this.afterShot(true);
       }
       return;
@@ -474,7 +509,7 @@ export class Match {
       y,
       vx,
       vy,
-      fuse: fuse || 0,
+      fuse,
       radius: kind === "mine" ? 6 : kind === "super" ? 7 : 4,
       bounce: def.bounce ?? 0,
       owner,
@@ -483,6 +518,7 @@ export class Match {
       steer: kind === "homing",
       trail: [],
       armed: kind === "mine" ? false : true,
+      life: 0,
     };
   }
 
@@ -503,6 +539,7 @@ export class Match {
         p.vy += WORLD.gravity * dt;
       }
       if (p.fuse > 0) p.fuse -= dt;
+      p.life = (p.life ?? 0) + dt;
 
       const steps = Math.max(1, Math.ceil(Math.hypot(p.vx, p.vy) * dt / 3));
       let explode = false;
@@ -511,11 +548,7 @@ export class Match {
         p.y += (p.vy * dt) / steps;
         if (p.y > this.waterY + 8) {
           this.splash(p.x, this.waterY);
-          explode = p.kind !== "mine";
-          if (p.kind === "mine") {
-            p.y = this.waterY + 20;
-            explode = true;
-          }
+          explode = true;
           break;
         }
         if (this.terrain.circleBlocked(p.x, p.y, p.radius)) {
@@ -542,17 +575,12 @@ export class Match {
           }
         }
         if (p.kind !== "mine" && p.kind !== "dinamite") {
+          const grace = (p.life ?? 0) < 0.18;
           for (const w of this.living()) {
-            if (w === p.owner && p.kind !== "bullet" && p.kind !== "shot" && Math.hypot(p.vx, p.vy) > 200) {
-              if (dist(p.x, p.y, w.x, w.y) < w.radius + p.radius) {
-                /* allow leaving barrel */
-                if (dist(p.x, p.y, w.x, w.y) < w.radius) continue;
-              }
-            }
-            if (w !== p.owner && dist(p.x, p.y, w.x, w.y) < w.radius + p.radius + 1) {
-              explode = true;
-              break;
-            }
+            if (dist(p.x, p.y, w.x, w.y) >= w.radius + p.radius + 1) continue;
+            if (w === p.owner && grace) continue;
+            explode = true;
+            break;
           }
         }
         if (p.kind === "mine" && p.armed) {
@@ -568,10 +596,10 @@ export class Match {
 
       const timed = (p.kind === "grenade" || p.kind === "cluster" || p.kind === "clusterBit" || p.kind === "dinamite" || p.kind === "super" || p.kind === "fire") && p.fuse <= 0;
       if (explode || timed) {
-        this.detonate(p);
+        next.push(...this.detonate(p));
       } else if (p.x > -40 && p.x < this.terrain.width + 40 && p.y > -200) {
         next.push(p);
-        this.follow = p;
+        if (p.kind !== "mine") this.follow = p;
       }
     }
     this.projectiles = next;
@@ -596,13 +624,14 @@ export class Match {
     }
   }
 
-  private detonate(p: Projectile) {
+  private detonate(p: Projectile): Projectile[] {
     if (p.kind === "cluster") {
       this.explode(p.x, p.y, p.blast * 0.6, p.dmg * 0.4, p.owner);
+      const bits: Projectile[] = [];
       for (let i = 0; i < 5; i++) {
         const a = -Math.PI / 2 + (i - 2) * 0.4 + this.rng.range(-0.1, 0.1);
         const sp = 180 + this.rng.range(0, 80);
-        const bit: Projectile = {
+        bits.push({
           kind: "clusterBit",
           x: p.x,
           y: p.y - 4,
@@ -616,10 +645,10 @@ export class Match {
           blast: 22,
           steer: false,
           trail: [],
-        };
-        this.projectiles.push(bit);
+          life: 0,
+        });
       }
-      return;
+      return bits;
     }
     this.explode(p.x, p.y, p.blast, p.dmg, p.owner);
     if (p.kind === "fire") {
@@ -627,6 +656,7 @@ export class Match {
         this.fires.push({ x: p.x + (i - 2.5) * 10, y: p.y, life: 5.5, r: 10 });
       }
     }
+    return [];
   }
 
   explode(x: number, y: number, blast: number, dmg: number, owner: Worm | null) {
@@ -688,9 +718,10 @@ export class Match {
     }
   }
 
-  hurt(w: Worm, amount: number, owner: Worm | null) {
+  hurt(w: Worm, amount: number, owner: Worm | null, opts?: { raw?: boolean }) {
     if (!w.alive) return;
-    const dmg = Math.max(1, Math.round(amount));
+    const dmg = opts?.raw ? amount : Math.max(1, Math.round(amount));
+    if (dmg <= 0) return;
     w.health -= dmg;
     w.flash = 0.25;
     this.stats.damage += dmg;
@@ -746,7 +777,7 @@ export class Match {
   }
 
   private stick(w: Worm) {
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 28; i++) {
       if (this.terrain.circleBlocked(w.x, w.y, w.radius)) w.y -= 1;
       else break;
     }
@@ -801,14 +832,18 @@ export class Match {
         w.y = oy;
         if (this.terrain.circleBlocked(ox + (w.vx * dt) / steps, oy, w.radius)) w.vx *= -0.18;
         if (this.terrain.circleBlocked(ox, oy + (w.vy * dt) / steps, w.radius)) {
-          if (w.vy > WORLD.fallDamageFrom) {
-            const extra = (w.vy - WORLD.fallDamageFrom) / 22;
-            this.hurt(w, extra, null);
+          if (w.vy > 0) {
+            if (w.vy > WORLD.fallDamageFrom) {
+              const extra = (w.vy - WORLD.fallDamageFrom) / 22;
+              this.hurt(w, extra, null);
+            }
+            w.vy = 0;
+            w.vx *= 0.5;
+            w.grounded = true;
+            w.state = w.dead ? "dead" : "idle";
+          } else {
+            w.vy = Math.abs(w.vy) * 0.15;
           }
-          w.vy = 0;
-          w.vx *= 0.5;
-          w.grounded = true;
-          w.state = w.dead ? "dead" : "idle";
         }
         break;
       }
@@ -880,7 +915,14 @@ export class Match {
       while (!this.terrain.isSolid(f.x, f.y + 2) && f.y < this.waterY) f.y += 1;
       if (f.y >= this.waterY) f.life = 0;
       for (const w of this.living()) {
-        if (dist(w.x, w.y, f.x, f.y) < f.r + w.radius) this.hurt(w, 8 * dt, null);
+        if (dist(w.x, w.y, f.x, f.y) < f.r + w.radius) {
+          w.burnAcc += 14 * dt;
+          if (w.burnAcc >= 1) {
+            const tick = Math.floor(w.burnAcc);
+            w.burnAcc -= tick;
+            this.hurt(w, tick, null, { raw: true });
+          }
+        }
       }
     }
     this.fires = this.fires.filter((f) => f.life > 0);

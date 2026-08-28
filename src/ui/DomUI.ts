@@ -169,7 +169,7 @@ export class DomUI {
     this.wind.textContent = `Vento ${wdir.repeat(Math.max(1, bars))}`;
     const def = WEAPONS.find((x) => x.id === m.weapon);
     this.hint.textContent = human
-      ? `${def?.icon ?? ""} ${def?.name ?? ""} — ${def?.hint ?? ""}  |  A/D andar · clique e segure para atirar · Q/E arma`
+      ? `${def?.icon ?? ""} ${def?.name ?? ""} — ${def?.hint ?? ""}  |  A/D andar · clique (segurar = força) · Enter passa a vez`
       : "O computador está jogando...";
 
     const ammo = m.ammo[m.teamTurn];

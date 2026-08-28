@@ -87,7 +87,7 @@ export const WEAPONS: WeaponDef[] = [
   {
     id: "espingarda",
     name: "Espingarda",
-    hint: "Dois tiros retos.",
+    hint: "Dois cliques: dois tiros retos.",
     icon: "🔫",
     use: "projectile",
     ammo: 3,
@@ -99,7 +99,7 @@ export const WEAPONS: WeaponDef[] = [
   {
     id: "uzi",
     name: "Metralhadora",
-    hint: "Rajada curta.",
+    hint: "Clique uma vez: rajada automática.",
     icon: "💨",
     use: "projectile",
     ammo: 2,
